@@ -98,7 +98,7 @@ def _build_grid(spec, xp):
 
 
 def invert(model, q, intensity, intensity_std, grids, *, sld, sld_solvent, sigma=None,
-           q_calc=None, resolution_weights=None):
+           q_calc=None, resolution_weights=None, user_options=None):
     """
     Free-form inversion of 1D or 2D SAS data.
 
@@ -119,6 +119,10 @@ def invert(model, q, intensity, intensity_std, grids, *, sld, sld_solvent, sigma
         `weight_matrix`). When supplied with `q_calc`, `G` is built on `q_calc`
         and smeared back onto the measured `q`; otherwise the unsmeared path runs.
         For 2D models pass sasmodels `Pinhole2D` `q_calc` and `q_calc_weights`.
+    :param user_options: `dict` of GALAHAD SNLS options overriding ffsi's defaults;
+        nested dicts are merged, e.g. `{'maxit': 5000}` or
+        `{'slls_options': {'maxit': 500}}`. GALAHAD issues a `RuntimeWarning` if
+        the solver stops without converging (by default shown once per session).
     :return: an `InversionResult`; `scale` is the volume fraction `xi * <V> * 1e4`
 
     Computation runs on the GPU automatically whenever CuPy is installed; inputs
@@ -166,7 +170,8 @@ def invert(model, q, intensity, intensity_std, grids, *, sld, sld_solvent, sigma
         )
     else:
         G = model_class.compute_scattering_intensity(q_list(q), param_list, drho)
-    xi, background, w_opt_list = optimize(G, intensity, intensity_std, sigma=sigma)
+    xi, background, w_opt_list = optimize(G, intensity, intensity_std, sigma=sigma,
+                                          user_options=user_options)
     xi, background = float(xi), float(background)
     # GALAHAD returns numpy weights; move them onto G's backend to reconstruct
     w_list = [xp.asarray(w) for w in w_opt_list]

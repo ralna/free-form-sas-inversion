@@ -2,6 +2,8 @@
 Mock-based plumbing tests for `ffsi.api.invert`, plus solver tests against a
 synthetic toy problem with known ground truth.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -23,14 +25,17 @@ class RecordingOptimize:
 
     Returns a deterministic simplex distribution per model parameter, sized from
     G (axis 0 is q, the remaining axes are the parameter grids), and records the
-    G shape and sigma it was called with so tests can assert the solver contract.
+    G shape, sigma and user options it was called with so tests can assert the
+    solver contract.
     """
 
     def __init__(self):
         self.calls = []
 
-    def __call__(self, G, I_data, I_data_std, sigma=None):
-        self.calls.append({"G_shape": tuple(G.shape), "sigma": sigma})
+    def __call__(self, G, I_data, I_data_std, sigma=None, user_options=None):
+        self.calls.append(
+            {"G_shape": tuple(G.shape), "sigma": sigma, "user_options": user_options}
+        )
         w_list = [np.full(G.shape[ax], 1.0 / G.shape[ax]) for ax in range(1, G.ndim)]
         return 1.5, 0.1, w_list
 
@@ -138,6 +143,21 @@ class TestSolverContract:
         """
         _invert_sphere()
         assert fake_optimize.calls[0]["sigma"] is None
+
+    def test_invert_passes_user_options_through(self, fake_optimize):
+        """
+        Test that user_options reaches the solver unchanged.
+        """
+        _invert_sphere(user_options={"maxit": 5})
+        assert fake_optimize.calls[0]["user_options"] == {"maxit": 5}
+
+    def test_invert_passes_user_options_none_when_not_given(self, fake_optimize):
+        """
+        Test that omitting user_options reaches the solver as None, so
+        ffsi's default solver options are used.
+        """
+        _invert_sphere()
+        assert fake_optimize.calls[0]["user_options"] is None
 
 
 class TestParameterOrdering:
@@ -414,6 +434,37 @@ class TestInvert:
         assert result.theory.shape == Q.shape
         assert result.residuals.shape == Q.shape
         assert result.distribution("r").grid.shape == R.shape
+
+
+class TestConvergenceWarning:
+    """
+    Run invert() end to end (real GALAHAD solver, no mocking) on the noiseless
+    synthetic sphere problem and check that a fit cut short by user_options
+    warns, and that a converged fit does not. The warning comes from GALAHAD,
+    so this checks that user_options really reaches the solver.
+    """
+
+    def _invert(self, **kwargs):
+        """`invert` on the noiseless sphere problem; kwargs pass through."""
+        return invert("sphere", Q, I_DATA, I_DATA_STD, {"r": R},
+                      sld=SLD, sld_solvent=SLD_SOLVENT, sigma=SIGMA["noiseless"],
+                      **kwargs)
+
+    def test_invert_warns_when_the_iteration_limit_is_hit(self):
+        """
+        Test that a one-iteration limit passed through user_options stops
+        the solver early and that GALAHAD reports this as a warning
+        """
+        with pytest.warns(RuntimeWarning, match="maxit"):
+            self._invert(user_options={"maxit": 1})
+
+    def test_invert_does_not_warn_when_converged(self):
+        """
+        Test that a fit that converges emits no RuntimeWarning
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            self._invert()
 
 
 """
