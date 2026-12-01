@@ -35,6 +35,7 @@ print(f"most probable radius {r.grid[np.argmax(r.weights)]:.0f} A")
 ```
 The other models are `"cylinder"` and `"ellipsoid"` (1D), and `"cylinder2d"` and `"ellipsoid2d"` (2D, with `q` given as the `(qx, qy)` axes of the detector grid);
 `grids` takes one entry per model parameter (`r` for spheres; `l` and `r` for cylinders; `rp` and `re` for ellipsoids; plus the orientation angles `theta` and `phi`, in radians, for the 2D models). See `help(invert)` for resolution smearing and the full list of options.
+Solver options such as the iteration limit can be passed to `invert` with `user_options={'maxit': ...}`. If the solver stops without converging, GALAHAD issues a `RuntimeWarning`; Python shows this only once per session by default, so call `warnings.simplefilter("always", RuntimeWarning)` to see it for every fit.
 
 ## SAS Inversion
 Small Angle Scattering is used to probe and analyse the nanoscale structure of materials.
