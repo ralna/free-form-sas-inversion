@@ -46,6 +46,12 @@ class Ellipsoid(SASModel):
         # ellipsoid volume
         V = Ellipsoid.compute_volume(param_list)
 
+        # 3*j1(qr)/qr -> 1 as q -> 0 for spherical j1, and q = 0 is the only 0/0
+        # (r > 0 for all u), so evaluate those entries at q = 1 and patch them
+        # after integrating
+        q_zero = (q == 0)
+        q = xp.where(q_zero, 1, q)
+
         # integrate over u in [0,1] using Gauss-Legendre quadrature
         zm = 0.5 # (b-a)/2
         zb = 0.5 # (a+b)/2
@@ -69,6 +75,7 @@ class Ellipsoid(SASModel):
             # scattering intensity contribution
             F2[iq, irp, ire] += w @ F**2
         F2 *= zm # change from [-1,1] to [a,b] integral
+        F2[q_zero] = 1 # orientation average of F^2 = 1 at q = 0
 
         # scale by the volume and contrast
         F2 *= (V * drho)[None,:,:] ** 2

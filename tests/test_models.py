@@ -367,6 +367,12 @@ class TestSmearedScatteringIntensity:
 # symmetric grid with q = 0 and points on the qx = +/-qy diagonals
 Q_SYM = np.linspace(-0.2, 0.2, 9)
 
+CASES_SINGULAR_1D = {
+    "sphere": (Sphere, [[10.0, 50.0]]),
+    "cylinder": (Cylinder, [[20.0, 200.0], [10.0, 100.0]]),
+    "ellipsoid": (Ellipsoid, [[30.0, 80.0], [30.0, 80.0]]),
+}
+
 CASES_SINGULAR_2D = {"cylinder2d": (Cylinder2D, [200.0, 20.0]),
                      "ellipsoid2d": (Ellipsoid2D, [80.0, 30.0])}
 
@@ -382,9 +388,10 @@ SINGULAR_POINTS = {
 
 class TestSingularPoints:
     """
-    Test the models at points where their closed forms are 0/0 (q = 0, or q
-    perpendicular/parallel to the projected particle axis), which occur on
-    symmetric detector grids, and where qx^2 + qy^2 - qc^2 can round below 0.
+    Test the models at points where their closed forms are 0/0 (q = 0, or for
+    2D models q perpendicular/parallel to the projected particle axis), which
+    occur on symmetric detector grids, and where qx^2 + qy^2 - qc^2 can round
+    below 0.
     """
 
     @pytest.mark.parametrize("case", CASES_SINGULAR_2D)
@@ -412,13 +419,25 @@ class TestSingularPoints:
         V = model.compute_volume(size_list)
         np.testing.assert_allclose(G[0, 0, :, :, 0, 0], (DRHO * V) ** 2, rtol=1e-14)
 
-    def test_sphere_at_q_zero_is_squared_volume(self):
-        r = np.array([10.0, 50.0])
+    @pytest.mark.parametrize("case", CASES_SINGULAR_1D)
+    def test_1d_model_at_q_zero_is_squared_volume_and_continuous(self, case):
+        """
+        Test the limit at q = 0, by its value and by comparing with a nearby
+        point, and that the caller's q is left unchanged; the nearby point is
+        q = 1e-5 since 3 (sin(x) - x cos(x)) / x^3 loses accuracy to
+        cancellation for much smaller x, and G varies by O((q r)^2) there
+        """
+        model, sizes = CASES_SINGULAR_1D[case]
+        size_list = [np.array(s) for s in sizes]
+        q = np.array([0.0, 1e-5, 0.01, 0.1])
 
-        G = Sphere.compute_scattering_intensity([np.array([0.0])], [r], DRHO)
+        G = model.compute_scattering_intensity([q], size_list, DRHO)
 
-        V = Sphere.compute_volume([r])
+        V = model.compute_volume(size_list)
+        assert np.all(np.isfinite(G))
         np.testing.assert_allclose(G[0], (DRHO * V) ** 2, rtol=1e-14)
+        np.testing.assert_allclose(G[0], G[1], rtol=1e-6)
+        assert q[0] == 0.0
 
     @pytest.mark.parametrize("point", SINGULAR_POINTS)
     @pytest.mark.parametrize("case", CASES_SINGULAR_2D)

@@ -45,6 +45,12 @@ class Cylinder(SASModel):
         # cylinder volume
         V = Cylinder.compute_volume(param_list)
 
+        # 2*sin(hqcl)/hqcl * J1(qsr)/qsr -> 1 as q -> 0 for cylindrical J1, and
+        # q = 0 is the only 0/0 (the Gauss-Legendre nodes avoid theta = 0, pi/2),
+        # so evaluate those entries at q = 1 and patch them after integrating
+        q_zero = (q == 0)
+        q = xp.where(q_zero, 1, q)
+
         # integrate over theta in [0,pi/2] using Gauss-Legendre quadrature
         zm = xp.pi/4 # (b-a)/2
         zb = xp.pi/4 # (a+b)/2
@@ -79,6 +85,7 @@ class Cylinder(SASModel):
             # scattering intensity contribution
             F2[iq, il, ir] += (w * sin_theta) @ F**2
         F2 *= zm # change from [-1,1] to [a,b] integral
+        F2[q_zero] = 1 # orientation average of F^2 = 1 at q = 0
 
         # scale by the volume and contrast
         F2 *= (V * drho)[None,:,:] ** 2
