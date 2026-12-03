@@ -359,3 +359,106 @@ class TestSmearedScatteringIntensity:
         )
 
         np.testing.assert_allclose(smeared, plain, rtol=1e-15)
+
+
+# ------------------------------------------------------------ singular points
+
+
+# symmetric grid with q = 0 and points on the qx = +/-qy diagonals
+Q_SYM = np.linspace(-0.2, 0.2, 9)
+
+CASES_SINGULAR_1D = {
+    "sphere": (Sphere, [[10.0, 50.0]]),
+    "cylinder": (Cylinder, [[20.0, 200.0], [10.0, 100.0]]),
+    "ellipsoid": (Ellipsoid, [[30.0, 80.0], [30.0, 80.0]]),
+}
+
+CASES_SINGULAR_2D = {"cylinder2d": (Cylinder2D, [200.0, 20.0]),
+                     "ellipsoid2d": (Ellipsoid2D, [80.0, 30.0])}
+
+# (qx, qy, theta, phi in degrees, nudge direction) where q is perpendicular
+# (qc = 0) or parallel (qa = 0) to the projected particle axis; the nudge
+# moves off the singular point changing only the vanishing component
+SINGULAR_POINTS = {
+    "qc exactly 0": (0.0, 0.1, 90.0, 0.0, (1.0, 0.0)),
+    "qa exactly 0": (0.1, 0.0, 90.0, 0.0, (0.0, 1.0)),
+    "qa rounds below 0": (-0.15, -0.15, 90.0, 225.0, (-1.0, 1.0)),
+}
+
+
+class TestSingularPoints:
+    """
+    Test the models at points where their closed forms are 0/0 (q = 0, or for
+    2D models q perpendicular/parallel to the projected particle axis), which
+    occur on symmetric detector grids, and where qx^2 + qy^2 - qc^2 can round
+    below 0.
+    """
+
+    @pytest.mark.parametrize("case", CASES_SINGULAR_2D)
+    def test_2d_model_is_finite_on_a_symmetric_grid(self, case):
+        model, sizes = CASES_SINGULAR_2D[case]
+        param_list = [np.array([s]) for s in sizes] + [
+            np.deg2rad([30.0, 60.0, 90.0]),
+            np.deg2rad([0.0, 45.0, 90.0, 135.0, 225.0]),
+        ]
+
+        G = model.compute_scattering_intensity([Q_SYM, Q_SYM], param_list, DRHO)
+
+        assert np.all(np.isfinite(G))
+
+    @pytest.mark.parametrize("case", CASES_SINGULAR_2D)
+    def test_2d_model_at_q_zero_is_squared_volume(self, case):
+        model, sizes = CASES_SINGULAR_2D[case]
+        size_list = [np.array([s]) for s in sizes]
+        zero = np.array([0.0])
+
+        G = model.compute_scattering_intensity(
+            [zero, zero], [*size_list, np.deg2rad([60.0]), np.deg2rad([45.0])], DRHO
+        )
+
+        V = model.compute_volume(size_list)
+        np.testing.assert_allclose(G[0, 0, :, :, 0, 0], (DRHO * V) ** 2, rtol=1e-14)
+
+    @pytest.mark.parametrize("case", CASES_SINGULAR_1D)
+    def test_1d_model_at_q_zero_is_squared_volume_and_continuous(self, case):
+        """
+        Test the limit at q = 0, by its value and by comparing with a nearby
+        point, and that the caller's q is left unchanged; the nearby point is
+        q = 1e-5 since 3 (sin(x) - x cos(x)) / x^3 loses accuracy to
+        cancellation for much smaller x, and G varies by O((q r)^2) there
+        """
+        model, sizes = CASES_SINGULAR_1D[case]
+        size_list = [np.array(s) for s in sizes]
+        q = np.array([0.0, 1e-5, 0.01, 0.1])
+
+        G = model.compute_scattering_intensity([q], size_list, DRHO)
+
+        V = model.compute_volume(size_list)
+        assert np.all(np.isfinite(G))
+        np.testing.assert_allclose(G[0], (DRHO * V) ** 2, rtol=1e-14)
+        np.testing.assert_allclose(G[0], G[1], rtol=1e-6)
+        assert q[0] == 0.0
+
+    @pytest.mark.parametrize("point", SINGULAR_POINTS)
+    @pytest.mark.parametrize("case", CASES_SINGULAR_2D)
+    def test_2d_model_is_continuous_at_singular_points(self, case, point):
+        """
+        Test that the value at the singular point is the limit, by comparing
+        with a nearby point
+        """
+        model, sizes = CASES_SINGULAR_2D[case]
+        qx, qy, theta, phi, (dx, dy) = SINGULAR_POINTS[point]
+        param_list = [np.array([s]) for s in sizes] + [
+            np.deg2rad([theta]),
+            np.deg2rad([phi]),
+        ]
+        eps = 1e-9
+
+        def G(qx, qy):
+            return model.compute_scattering_intensity(
+                [np.array([qx]), np.array([qy])], param_list, DRHO
+            ).item()
+
+        np.testing.assert_allclose(
+            G(qx, qy), G(qx + eps * dx, qy + eps * dy), rtol=1e-9, equal_nan=False
+        )

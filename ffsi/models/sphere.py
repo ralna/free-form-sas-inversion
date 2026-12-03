@@ -46,7 +46,12 @@ class Sphere(SASModel):
 
         # sphere scattering amplitude
         qr = xp.outer(q, r)
+        # 3*j1(qr)/qr -> 1 as qr -> 0 for spherical j1 (qr = 0 only at q = 0,
+        # so patch just those qr entries rather than masking the whole tensor)
+        q_zero = (q == 0)
+        qr[q_zero] = 1
         F = 3 * V[None,:] * drho * (xp.sin(qr) - qr * xp.cos(qr)) / qr ** 3
+        F[q_zero] = V * drho
 
         # scattering intensity (Green's function)
         return F ** 2

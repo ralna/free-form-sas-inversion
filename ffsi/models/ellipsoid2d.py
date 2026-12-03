@@ -53,15 +53,22 @@ class Ellipsoid2D(SASModel):
         sint_sinp = xp.outer(xp.sin(theta), xp.sin(phi))
         qc = (qx[:,None,None] * sint_cosp[None,:,:])[:,None,:,:] + \
             (qy[:,None,None] * sint_sinp[None,:,:])[None,:,:,:]
-        qa = xp.sqrt((qx ** 2)[:,None,None,None] +
-                    (qy ** 2)[None,:,None,None] - qc ** 2)
+        # clip at zero: qx^2 + qy^2 - qc^2 can round slightly negative when q is
+        # parallel to the projected axis (e.g. theta = 90, phi = 45 on qx = qy)
+        qa = xp.sqrt(xp.maximum((qx ** 2)[:,None,None,None] +
+                                (qy ** 2)[None,:,None,None] - qc ** 2, 0))
 
         # ellipsoid scattering amplitude
         qa_re = xp.moveaxis(qa[:,:,:,:,None] * re[None,None,None,None,:], 4, 2)
         qc_rp = xp.moveaxis(qc[:,:,:,:,None] * rp[None,None,None,None,:], 4, 2)
         qr = xp.sqrt((qa_re ** 2)[:,:,None,:,:,:] + (qc_rp ** 2)[:,:,:,None,:,:])
 
+        # 3*j1(qr)/qr -> 1 as qr -> 0 for spherical j1 (qr = 0 only at q = 0,
+        # so patch just those (qx, qy) entries rather than masking the whole tensor)
+        q_zero = xp.ix_(qx == 0, qy == 0)
+        qr[q_zero] = 1
         F = 3 * V[None,None,:,:,None,None] * drho * (xp.sin(qr) - qr * xp.cos(qr)) / qr ** 3
+        F[q_zero] = V[None,None,:,:,None,None] * drho
 
         # scattering intensity (Green's function)
         return F ** 2
